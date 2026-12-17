@@ -2,61 +2,83 @@ import logging
 from typing import Optional
 
 import jwt
+from jwt import PyJWKClient
 from fastapi import Depends, Header, HTTPException, status
 
 from app.auth.models import AuthenticatedUser, Role
 from app.core.config import Settings, get_settings
-from app.storage.repository import DataRepository, get_repository
+from app.storage.repository import DataRepository, get_repository_from_settings
 
 logger = logging.getLogger(__name__)
 
 
-def _decode_supabase_jwt(token: str, jwt_secret: str) -> dict:
+def get_repo_dep(settings: Settings = Depends(get_settings)) -> DataRepository:
     try:
-        return jwt.decode(
-            token,
-            jwt_secret,
-            algorithms=["HS256"],
-            audience="authenticated",
-        )
+        return get_repository_from_settings(settings)
+    except RuntimeError as exc:
+        raise HTTPException(
+            status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
+            detail=str(exc),
+        ) from exc
+
+
+def _decode_supabase_jwt(token: str, settings: Settings) -> dict:
+    try:
+        if settings.supabase_jwt_secret:
+            return jwt.decode(
+                token,
+                settings.supabase_jwt_secret,
+                algorithms=["HS256"],
+                audience="authenticated",
+            )
+        if settings.supabase_url:
+            jwks_url = f"{settings.supabase_url.rstrip('/')}/auth/v1/.well-known/jwks.json"
+            jwk_client = PyJWKClient(jwks_url)
+            signing_key = jwk_client.get_signing_key_from_jwt(token)
+            return jwt.decode(
+                token,
+                signing_key.key,
+                algorithms=["RS256", "ES256"],
+                audience="authenticated",
+            )
     except jwt.PyJWTError as exc:
-        logger.warning("JWT validation failed", extra={"ctx": {"error": str(exc)}})
+        logger.warning("JWT validation failed", extra={"ctx": {"error": type(exc).__name__}})
         raise HTTPException(
             status_code=status.HTTP_401_UNAUTHORIZED,
             detail="Invalid or expired authentication token.",
         ) from exc
+
+    raise HTTPException(
+        status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
+        detail="Supabase JWT verification is not configured (set SUPABASE_JWT_SECRET or SUPABASE_URL).",
+    )
 
 
 def get_current_user(
     authorization: Optional[str] = Header(default=None),
     x_demo_persona: Optional[str] = Header(default=None, alias="X-Demo-Persona"),
     settings: Settings = Depends(get_settings),
-    repo: DataRepository = Depends(get_repository),
+    repo: DataRepository = Depends(get_repo_dep),
 ) -> AuthenticatedUser:
     """Resolve the caller's verified identity, role, and org/team scope.
 
-    Security rule:
-    - Never trust a client-supplied role or tenant header in production.
-    - When a Bearer token is provided, validate the Supabase JWT and look up
-      the user's authoritative role in the repository.
-    - Only when `app_env == 'development'` AND `enable_demo_seed_fallback=True`
-      do we allow switching among the 3 clearly-labelled demo seed personas.
+    Security rules:
+    - Never trust client-supplied role or organisation headers in production.
+    - When a Bearer JWT is sent, verify signature/audience and fetch authoritative
+      profile + role from the database.
+    - Demo persona switching is ONLY active when `app_env == 'development'` AND
+      `enable_demo_seed_fallback=True` AND no Bearer token is provided.
     """
     if authorization and authorization.lower().startswith("bearer "):
         token = authorization.split(" ", 1)[1].strip()
-        if not settings.supabase_jwt_secret:
-            raise HTTPException(
-                status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
-                detail="Authentication verification is not configured on the server.",
-            )
-        claims = _decode_supabase_jwt(token, settings.supabase_jwt_secret)
+        claims = _decode_supabase_jwt(token, settings)
         user_id = claims.get("sub")
         if not user_id:
             raise HTTPException(
                 status_code=status.HTTP_401_UNAUTHORIZED,
                 detail="Token missing subject claim.",
             )
-        user = repo.get_user_by_id(user_id)
+        user = repo.get_user_by_id(str(user_id))
         if not user:
             raise HTTPException(
                 status_code=status.HTTP_403_FORBIDDEN,

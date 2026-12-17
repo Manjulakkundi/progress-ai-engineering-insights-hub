@@ -65,12 +65,18 @@ erDiagram
    - Composite B-tree on `user_roles (user_id, organisation_id, team_id)` — keeps JWT-to-role authorization checks sub-millisecond on every API request.
 6. **Latest Provider Run Partial Index (`idx_runs_provider_latest`):**
    - Index on `ingestion_runs (provider_id, started_at DESC)` — gives instant lookup for the "Provider Status & Last Data Refresh Time" widget.
+7. **Processed Metric Deduplication (`uq_processed_raw_metric`):**
+   - Added in Migration `003`: Unique index on `processed_data (raw_data_id, metric_name, entity_key)` so ingestion retries/reprocessing never duplicate metrics.
+8. **Raw Processing Status (`idx_raw_data_processing_status`):**
+   - Added in Migration `003`: Tracks `pending | processed | failed | skipped` plus `processing_error` on `raw_data` without discarding raw payloads on normalization failures.
 
 ---
 
 ## 5. SQL Artifacts
 
-- Schema Migration: [`database/migrations/001_initial_schema.sql`](../database/migrations/001_initial_schema.sql)
+- Initial Schema Migration: [`database/migrations/001_initial_schema.sql`](../database/migrations/001_initial_schema.sql)
 - Row-Level Security Policies: [`database/migrations/002_rls_policies.sql`](../database/migrations/002_rls_policies.sql)
-- Clearly Labelled Demo Seed Data: [`database/seed/001_demo_seed.sql`](../database/seed/001_demo_seed.sql)
+- Milestone 2 Corrective & Pipeline Migration: [`database/migrations/003_milestone2_pipeline_and_fixes.sql`](../database/migrations/003_milestone2_pipeline_and_fixes.sql)
+- Clearly Labelled Demo Seed Data: [`database/seed/001_demo_seed.sql`](../database/seed/001_demo_seed.sql) (fixed non-hex UUID prefixes in M2)
+- Production Provider Bootstrap Seed: [`database/seed/002_production_bootstrap.sql`](../database/seed/002_production_bootstrap.sql)
 - Analytics JOIN & Aggregation Queries: [`database/queries/analytics_queries.sql`](../database/queries/analytics_queries.sql)

@@ -1,24 +1,24 @@
-export default function KpiCards({ kpis }) {
+export default function KpiCards({ summary }) {
   const cards = [
     {
-      label: 'Repositories Tracked',
-      value: kpis?.repositories_tracked ?? 0,
-      helper: 'GitHub public engineering signals',
+      label: 'Repositories Collected',
+      value: summary?.repositories_collected ?? 0,
+      helper: 'Unique GitHub public repositories',
     },
     {
-      label: 'AI Models Indexed',
-      value: kpis?.models_indexed ?? 0,
-      helper: 'Hugging Face Hub public models',
+      label: 'AI Models Collected',
+      value: summary?.models_collected ?? 0,
+      helper: 'Unique Hugging Face public models',
     },
     {
-      label: 'Community Threads',
-      value: kpis?.community_threads ?? 0,
-      helper: 'Stack Exchange AI & backend tags',
+      label: 'Developer Questions',
+      value: summary?.questions_collected ?? 0,
+      helper: 'Stack Exchange AI & backend threads/tags',
     },
     {
-      label: 'Active Providers',
-      value: kpis?.active_providers ?? 0,
-      helper: 'Healthy independent data sources',
+      label: 'Total Processed Records',
+      value: summary?.total_processed_records ?? 0,
+      helper: `From ${summary?.total_raw_records ?? 0} raw payloads (${summary?.active_providers ?? 0}/3 providers healthy)`,
     },
   ];
 
@@ -27,7 +27,7 @@ export default function KpiCards({ kpis }) {
       {cards.map((card) => (
         <article key={card.label} className="card">
           <p className="kpi-label">{card.label}</p>
-          <p className="kpi-value">{card.value.toLocaleString()}</p>
+          <p className="kpi-value">{Number(card.value).toLocaleString()}</p>
           <p className="kpi-helper">{card.helper}</p>
         </article>
       ))}

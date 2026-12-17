@@ -109,7 +109,9 @@ Data access is segmented at three levels:
 | View *other* teams' private metrics in same org | No | No (own team only) | Yes |
 | View *other* organisations' data | No | No | Yes |
 | Export team CSV / filtered dashboard views | Yes | Yes | Yes |
-| Trigger team-scoped provider refresh | No | Yes (own team) | Yes (any) |
+| Trigger team-scoped provider refresh | No | No (Admin-only in M2) | Yes |
+| Trigger global / multi-provider ingestion | No | No | Yes |
+| View `ingestion_runs` audit history | No | Yes (own team/org) | Yes |
 | Manage team watchlist tags / repos | No | Yes (own team) | Yes |
 | Manage users, roles, providers & global runs | No | No | Yes |
 | Inspect `raw_data` & failed `ingestion_runs` logs | No | Summary only | Full access |

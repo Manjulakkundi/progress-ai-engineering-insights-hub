@@ -1,15 +1,25 @@
 export default function ProviderStatusPanel({
   providers,
-  canTriggerRefresh,
-  onTriggerRefresh,
+  isAdmin,
+  ingesting,
+  onTriggerIngestion,
 }) {
   return (
     <section className="card" aria-labelledby="providers-heading">
       <div className="section-header">
         <div>
-          <h2 id="providers-heading">Provider Status</h2>
+          <h2 id="providers-heading">Provider Health &amp; Sync</h2>
           <p className="section-caption">3 independent public API sources</p>
         </div>
+        <button
+          type="button"
+          className="btn-primary"
+          disabled={!isAdmin || ingesting}
+          title={isAdmin ? 'Run ingestion across all 3 providers' : 'Restricted to Admin users'}
+          onClick={() => onTriggerIngestion(null)}
+        >
+          {ingesting ? 'Ingesting...' : isAdmin ? 'Run All Providers' : 'Admin Only'}
+        </button>
       </div>
 
       <ul className="provider-list">
@@ -17,7 +27,7 @@ export default function ProviderStatusPanel({
           const statusClass =
             provider.status === 'healthy'
               ? 'status-healthy'
-              : provider.status === 'degraded'
+              : provider.status === 'degraded' || provider.status === 'pending'
               ? 'status-degraded'
               : 'status-error';
 
@@ -30,24 +40,26 @@ export default function ProviderStatusPanel({
               <p className="section-caption">{provider.description}</p>
               <div className="provider-meta">
                 <span>
-                  Refreshed:{' '}
-                  {new Date(provider.last_refresh_at).toLocaleString(undefined, {
-                    dateStyle: 'short',
-                    timeStyle: 'short',
-                  })}
+                  {provider.last_refresh_at
+                    ? `Refreshed: ${new Date(provider.last_refresh_at).toLocaleString(undefined, {
+                        dateStyle: 'short',
+                        timeStyle: 'short',
+                      })}`
+                    : 'Not yet refreshed'}
                 </span>
+                <span>{provider.records_tracked ?? 0} tracked</span>
                 <button
                   type="button"
                   className="btn-secondary"
-                  disabled={!canTriggerRefresh}
+                  disabled={!isAdmin || ingesting}
                   title={
-                    canTriggerRefresh
-                      ? `Trigger ${provider.display_name} refresh`
-                      : 'Restricted to Manager or Admin roles'
+                    isAdmin
+                      ? `Ingest ${provider.display_name}`
+                      : 'Ingestion trigger is restricted to Admin role'
                   }
-                  onClick={() => onTriggerRefresh(provider.slug)}
+                  onClick={() => onTriggerIngestion(provider.slug)}
                 >
-                  {canTriggerRefresh ? 'Trigger Sync' : 'Manager+ Only'}
+                  {isAdmin ? 'Sync Now' : 'Admin Only'}
                 </button>
               </div>
             </li>

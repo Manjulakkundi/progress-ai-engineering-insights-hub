@@ -39,7 +39,7 @@ class CollectedRecord(BaseModel):
 
 
 class CollectorError(Exception):
-    """Raised when an external provider returns an unrecoverable error."""
+    """Raised when an external provider fails, times out, or returns invalid data."""
 
     def __init__(self, provider: str, message: str, status_code: Optional[int] = None) -> None:
         super().__init__(f"[{provider}] {message}")
@@ -53,5 +53,5 @@ class BaseCollector(ABC):
     provider_slug: str
 
     @abstractmethod
-    def collect(self, targets: list[str]) -> list[CollectedRecord]:
-        """Fetch raw records for the given provider-specific target identifiers."""
+    def collect(self, targets: Optional[list[str]] = None) -> list[CollectedRecord]:
+        """Fetch raw records from the external provider."""

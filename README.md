@@ -2,21 +2,22 @@
 
 Enterprise analytics prototype built for the **Progress Software AI Engineering Intern Assignment (2026 Edition)**.
 
-> **Public Data Demonstration Assumption:** This application demonstrates multi-provider engineering and AI ecosystem analytics using **public APIs** (GitHub, Hugging Face, Stack Exchange) and clearly labelled **demonstration seed data**. It does **not** connect to or represent internal Progress Software company data.
+> **Public Data Demonstration Assumption:** This application demonstrates multi-provider engineering and AI ecosystem analytics using **public APIs** (GitHub, Hugging Face, Stack Exchange) and clearly labelled **demonstration seed data** (only in explicit development fallback mode). It does **not** connect to or represent internal Progress Software company data.
 
 ---
 
-## 1. Project Overview & Milestone 1 Scope
+## 1. Project Overview & Current Scope (Milestones 1 & 2)
 
-The **AI Engineering Insights Hub** collects signals from three independent public providers, isolates raw untrusted API payloads from cleaned analytical metrics, enforces role- and tenant-scoped access controls (Organisation, Team, User), and presents insights in a responsive React dashboard.
+The **AI Engineering Insights Hub** collects signals from three independent public providers, persists immutable raw payloads separately from cleaned analytical metrics in Supabase PostgreSQL, enforces role- and tenant-scoped access controls (Organisation, Team, User), and presents live insights in a responsive React + Recharts dashboard.
 
-**Milestone 1 Deliverables Included Here:**
+**Documentation Index:**
 - [Requirement-to-Implementation Checklist](docs/REQUIREMENTS_CHECKLIST.md)
-- [System Architecture, RBAC, 3,000-User Scale & Safety Document](docs/ARCHITECTURE.md)
-- [Database Schema Proposal](docs/DATABASE_SCHEMA.md), SQL migrations, RLS policies, demo seed data, and JOIN/aggregation queries
-- Working FastAPI backend starter (`backend/`) with modular collector, storage, processing, and API layers + unit tests
-- Working React + Vite + Recharts frontend starter (`frontend/`)
-- `.env.example` (variable names only) and `.gitignore`
+- [System Architecture, RBAC, 3,000-User Scale & Safety](docs/ARCHITECTURE.md)
+- [Database Schema Proposal & Indexing Rationale](docs/DATABASE_SCHEMA.md)
+- [Supabase Setup & Migration Guide](docs/SUPABASE_SETUP.md)
+- [REST API Documentation](docs/API_DOCUMENTATION.md)
+- [Milestone 2 Plan](docs/MILESTONE_2_PLAN.md), [Implementation Summary](docs/MILESTONE_2_IMPLEMENTATION.md), and [Completion Report](docs/MILESTONE_2_REPORT.md)
+- [AI Working Log (Part C)](docs/AI_WORKING_LOG.md)
 
 ---
 
@@ -25,16 +26,17 @@ The **AI Engineering Insights Hub** collects signals from three independent publ
 ```
 +-------------------------------------------------------------------------+
 |                  React + Vite + Recharts SPA (Frontend)                 |
-|  Sidebar | Org/Team Filters | KPI Cards | Charts | Explorer | Status    |
+|  Sidebar | Filters & Search | KPIs | Bar & Trend Charts | Runs | Table  |
 +------------------------------------+------------------------------------+
                                      | HTTPS + Bearer JWT (Supabase Auth)
                                      v
 +-------------------------------------------------------------------------+
-|                FastAPI Modular Monolith (Azure App Service)             |
-|  [auth/] JWT + RBAC  ->  [api/v1/] Routes  ->  [storage/] Repository    |
-|  [collectors/] GitHub | Hugging Face | Stack Exchange -> [processing/]  |
+|                FastAPI Modular Monolith (Backend)                       |
+|  [auth/] JWT + RBAC -> [api/v1/] /api/dashboard/*, /api/records         |
+|  [services/] IngestionService -> [collectors/] GH | HF | SE             |
+|  [processing/] UTC Normalizer -> [storage/] PostgresRepository          |
 +------------------------------------+------------------------------------+
-                                     | Parameterized SQL + RLS
+                                     | Parameterized SQL (psycopg3) + RLS
                                      v
 +-------------------------------------------------------------------------+
 |             Supabase Managed PostgreSQL + Google Sign-In Auth           |
@@ -43,21 +45,21 @@ The **AI Engineering Insights Hub** collects signals from three independent publ
 +-------------------------------------------------------------------------+
 ```
 
-- **Why a modular monolith?** One developer can test, debug, and deploy a single FastAPI service and a static React SPA without maintaining message brokers, Kubernetes clusters, or distributed tracing infrastructure.
-- **Independent testability:** `collectors/`, `processing/`, `storage/`, and `api/` have strict boundaries so each layer is unit-tested independently (`backend/tests/`).
+- **Why a modular monolith?** One developer can test, debug, and deploy a single FastAPI service and a static React SPA without maintaining message brokers or microservices.
+- **Independent testability:** `collectors/`, `processing/`, `storage/`, `services/`, and `api/` have strict interfaces tested independently in `backend/tests/`.
 
 ---
 
 ## 3. Why Supabase PostgreSQL & What We Index
 
-- **Why PostgreSQL:** We need strict relational integrity (`organisations` → `teams` → `user_profiles` → `user_roles`) **and** flexible storage for varying external API JSON payloads (`raw_data.payload` as `JSONB`). Supabase PostgreSQL gives us both ACID relations and `JSONB` in one managed database, plus built-in Google OAuth and Row-Level Security (RLS).
-- **Key Indexes (`database/migrations/001_initial_schema.sql`):**
-  - `idx_processed_org_team_recorded (organisation_id, team_id, recorded_at DESC)` — keeps org/team dashboard queries fast at 3,000-user scale.
-  - `idx_processed_provider_category (provider_id, metric_category, recorded_at DESC)` — accelerates provider chart and table filtering.
+- **Why PostgreSQL:** Combines strict relational tenant/RBAC tables (`organisations` → `teams` → `user_profiles` → `user_roles`) with native `JSONB` (`raw_data.payload` and `processed_data.dimensions`) and built-in Supabase Auth + Row-Level Security (RLS).
+- **Key Indexes (`database/migrations/001_initial_schema.sql` & `003_milestone2_pipeline_and_fixes.sql`):**
+  - `idx_processed_org_team_recorded (organisation_id, team_id, recorded_at DESC)` — accelerates org/team dashboard queries.
+  - `idx_processed_provider_category (provider_id, metric_category, recorded_at DESC)` — speeds up provider breakdowns.
   - `idx_processed_dimensions_gin` (`GIN` on `processed_data.dimensions`) — fast tag/language/pipeline filtering.
-  - `uq_raw_data_dedup` — prevents duplicate raw payload inserts for identical responses.
-  - `idx_user_roles_user_org_team` — keeps per-request RBAC lookups sub-millisecond.
-  - `idx_ingestion_runs_provider_latest` — powers instant "Provider Status & Last Data Refresh Time" lookups.
+  - `uq_raw_data_dedup` & `uq_processed_raw_metric` — prevents duplicate raw or processed records on ingestion retries.
+  - `idx_user_roles_user_org_team` — sub-millisecond per-request RBAC lookups.
+  - `idx_ingestion_runs_provider_latest` & `idx_raw_data_processing_status` — instant provider health and error audit visibility.
 
 ---
 
@@ -65,84 +67,83 @@ The **AI Engineering Insights Hub** collects signals from three independent publ
 
 ```text
 progress-ai-insights-hub/
-├── .env.example                          # Environment variable names only (no secrets)
+├── .env.example                                  # Variable names only (no secrets)
 ├── .gitignore
 ├── README.md
-├── docs/
-│   ├── ARCHITECTURE.md                   # Architecture, 3k-user assumptions, cost, safety, decisions
-│   ├── DATABASE_SCHEMA.md                # Relational schema rationale & indexing strategy
-│   ├── REQUIREMENTS_CHECKLIST.md         # PDF & prompt requirement-to-implementation checklist
-│   └── AI_WORKING_LOG.md                 # Part C AI reflection log (updated across milestones)
+├── docs/                                         # Architecture, DB, API, Supabase & M2 docs
 ├── database/
 │   ├── migrations/
-│   │   ├── 001_initial_schema.sql        # Tables, FKs, constraints, indexes
-│   │   └── 002_rls_policies.sql          # Supabase PostgreSQL Row-Level Security policies
+│   │   ├── 001_initial_schema.sql                # Core tables, FKs, constraints, indexes
+│   │   ├── 002_rls_policies.sql                  # Row-Level Security policies
+│   │   └── 003_milestone2_pipeline_and_fixes.sql # Pipeline error tracking, dedup & RLS fixes
 │   ├── seed/
-│   │   └── 001_demo_seed.sql             # Clearly labelled demo seed data
+│   │   ├── 001_demo_seed.sql                     # Clearly labelled demo fixtures
+│   │   └── 002_production_bootstrap.sql          # Clean providers + default org/teams only
 │   └── queries/
-│       └── analytics_queries.sql         # Multi-table JOIN and aggregation queries
+│       └── analytics_queries.sql                 # Multi-table JOIN & aggregation queries
 ├── backend/
 │   ├── pytest.ini
 │   ├── requirements.txt
 │   ├── app/
-│   │   ├── main.py                       # FastAPI entrypoint, CORS, structured JSON logging
-│   │   ├── core/                         # Config (env-only) & JSON logger
-│   │   ├── auth/                         # Role models, JWT validator, RBAC dependencies
-│   │   ├── collectors/                   # GitHub, Hugging Face, Stack Exchange API clients
-│   │   ├── processing/                   # Pure raw-to-processed normalization functions
-│   │   ├── storage/                      # Repository abstraction & Milestone 1 demo seed repo
-│   │   └── api/v1/                       # Versioned REST endpoints & Pydantic schemas
-│   └── tests/                            # Independent tests for collectors, processing, RBAC, API
+│   │   ├── main.py                               # FastAPI entrypoint, CORS, DB error handler, JSON logs
+│   │   ├── core/                                 # Env config & structured JSON logging
+│   │   ├── auth/                                 # Supabase JWT (HS256/JWKS) & RBAC dependencies
+│   │   ├── collectors/                           # GitHub, Hugging Face, Stack Exchange collectors
+│   │   ├── processing/                           # UTC normalization & validation
+│   │   ├── services/                             # Fault-isolated multi-provider IngestionService
+│   │   ├── storage/                              # psycopg3 pool, PostgresRepository, InMemoryDemoRepository
+│   │   └── api/v1/                               # /api/health, /api/dashboard/*, /api/records, /api/ingestion/*
+│   └── tests/                                    # 27 isolated automated tests
 └── frontend/
     ├── index.html
     ├── package.json
     ├── vite.config.js
     └── src/
-        ├── App.jsx                       # Dashboard shell, filters, role preview, error states
-        ├── main.jsx
-        ├── services/apiClient.js         # Typed fetch client for FastAPI endpoints
-        ├── styles/dashboard.css          # Responsive grid, container-query table, a11y styles
-        └── components/                   # Sidebar, KpiCards, AnalyticsCharts, ProviderStatusPanel, MetricsTable
+        ├── App.jsx                               # Connected dashboard, filters, search, pagination, retry
+        ├── services/                             # apiClient.js & supabaseAuth.js
+        ├── styles/dashboard.css                  # Responsive grid, container-query table, a11y
+        └── components/                           # Sidebar, KpiCards, AnalyticsCharts, ProviderStatusPanel, IngestionRunsPanel, MetricsTable
 ```
 
 ---
 
-## 5. How to Run and Verify Locally
+## 5. How to Run Locally & Trigger Ingestion
 
 ### Prerequisites
 - Python 3.11+
 - Node.js 20+ and npm
+- A Supabase project (optional if testing locally in dev demo fallback mode; required for real PostgreSQL persistence and Google Sign-In)
 
-### Step 1: Configure local environment (optional for M1 demo mode)
-Copy `.env.example` to `.env` if you want to override defaults (Milestone 1 defaults run locally with `APP_ENV=development` and `ENABLE_DEMO_SEED_FALLBACK=true` using clearly labelled demo seed data).
+### Step 1: Configure Supabase & `.env` (for real database & auth)
+Follow [docs/SUPABASE_SETUP.md](docs/SUPABASE_SETUP.md) to run migrations `001` → `002` → `003`, run `002_production_bootstrap.sql`, and create `backend/.env` (and optional `frontend/.env`) from `.env.example`.
 
-### Step 2: Run the FastAPI Backend & Tests
+### Step 2: Run Backend Tests & Server
 ```powershell
 cd backend
 python -m venv .venv
 .\.venv\Scripts\Activate.ps1
 pip install -r requirements.txt
 
-# Run independent layer tests (collectors, processing, RBAC, API)
+# Run all 27 automated tests (mocked external APIs & DB)
 python -m pytest -v
 
-# Start the API server
+# Start FastAPI
 uvicorn app.main:app --reload --port 8000
 ```
-Verify backend health at `http://127.0.0.1:8000/health` and interactive OpenAPI docs at `http://127.0.0.1:8000/docs`.
+Check health at `http://127.0.0.1:8000/api/health`.
 
-### Step 3: Run the React + Vite Frontend
-In a second terminal:
+### Step 3: Run the React Frontend
 ```powershell
 cd frontend
 npm install
 npm run dev
 ```
-Open `http://localhost:5173` in your browser. Use the **Demo Role Preview (RBAC)** dropdown (`Admin`, `Manager`, `Member`) and **Organisation / Team / Provider** filters to verify server-enforced scoping and UI responsiveness.
+Open `http://localhost:5173`. Sign in with Google (when Supabase Auth is configured) as an **Admin** and click **Run All Providers** (or `POST /api/ingestion/trigger`) to collect live data from GitHub, Hugging Face, and Stack Exchange into `raw_data` and `processed_data`.
 
 ---
 
-## 6. Known Limitations (Milestone 1)
+## 6. Known Limitations
 
-1. **Starter Data & Auth Harness:** Milestone 1 serves clearly labelled demo seed records from `InMemoryDemoRepository` when Supabase is not connected. Live provider ingestion (Milestone 2), Supabase Postgres persistence + Google OAuth sign-in (Milestone 3), and Azure App Service + GitHub Actions CI/CD (Milestone 4) are intentionally deferred to subsequent milestones.
-2. **Demo Role Header:** `X-Demo-Persona` is strictly gated to `APP_ENV=development` and `ENABLE_DEMO_SEED_FALLBACK=true`; when `APP_ENV=production` or fallback is disabled, unauthenticated requests fail with `401 Unauthorized`.
+1. **Manual Cloud/Env Setup Required for Live DB & Google OAuth:** Because no Supabase credentials or `.env` files are committed in this repository, live PostgreSQL persistence and Google OAuth sign-in require completing [docs/SUPABASE_SETUP.md](docs/SUPABASE_SETUP.md).
+2. **Cloud Deployment Pending (Milestone 3/4):** Azure App Service hosting, GitHub Actions CI/CD, and scheduled background ingestion triggers are not yet deployed.
+3. **3,000-User Capacity Is Design-Level Only:** Indexing, connection pooling, and decoupled batch ingestion are designed for the 3,000-user target, but load testing has not yet been performed.

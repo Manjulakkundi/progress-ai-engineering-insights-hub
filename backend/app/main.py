@@ -2,12 +2,14 @@ import logging
 import time
 import uuid
 
-from fastapi import FastAPI, Request
+from fastapi import FastAPI, Request, status
 from fastapi.middleware.cors import CORSMiddleware
+from fastapi.responses import JSONResponse
 
-from app.api.v1 import routes_health, routes_insights
+from app.api.v1 import routes_dashboard, routes_health, routes_insights
 from app.core.config import get_settings
 from app.core.logging import configure_logging
+from app.storage.database import DatabaseError
 
 settings = get_settings()
 configure_logging(settings.log_level)
@@ -17,11 +19,11 @@ logger = logging.getLogger(__name__)
 def create_app() -> FastAPI:
     app = FastAPI(
         title=settings.app_name,
-        version="0.1.0",
+        version="0.2.0",
         description=(
-            "Milestone 1 starter API for the AI Engineering Insights Hub. "
-            "Demonstrates public GitHub, Hugging Face, and Stack Exchange analytics "
-            "with role-based and tenant-scoped access controls."
+            "AI Engineering Insights Hub API — collects public data from GitHub, Hugging Face, "
+            "and Stack Exchange, stores raw and processed layers in Supabase PostgreSQL, "
+            "and enforces JWT + RBAC access controls."
         ),
     )
 
@@ -32,6 +34,14 @@ def create_app() -> FastAPI:
         allow_methods=["GET", "POST", "OPTIONS"],
         allow_headers=["Authorization", "Content-Type", "X-Demo-Persona"],
     )
+
+    @app.exception_handler(DatabaseError)
+    async def handle_database_error(_request: Request, exc: DatabaseError) -> JSONResponse:
+        logger.error("Unhandled DatabaseError", extra={"ctx": {"error": str(exc)}})
+        return JSONResponse(
+            status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
+            content={"detail": str(exc)},
+        )
 
     @app.middleware("http")
     async def structured_request_logging(request: Request, call_next):
@@ -55,6 +65,7 @@ def create_app() -> FastAPI:
         return response
 
     app.include_router(routes_health.router)
+    app.include_router(routes_dashboard.router)
     app.include_router(routes_insights.router)
     return app
 
