@@ -543,41 +543,61 @@ class PostgresRepository(DataRepository):
         date_from: Optional[datetime] = None,
         date_to: Optional[datetime] = None,
     ) -> list[ProviderStatRecord]:
+        # Aggregate processed_data and raw_data in separate CTEs before joining
+        # to avoid many-to-many row multiplication between child tables.
         sql = """
+            WITH processed_agg AS (
+                SELECT
+                    pd.provider_id,
+                    COUNT(pd.id)::int AS processed_count,
+                    COALESCE(SUM(pd.metric_value), 0)::float AS total_metric_value,
+                    COALESCE(AVG(pd.metric_value), 0)::float AS avg_metric_value
+                FROM public.processed_data pd
+                WHERE (%s::uuid IS NULL OR pd.organisation_id = %s::uuid)
+                  AND (%s::uuid IS NULL OR pd.team_id = %s::uuid OR pd.team_id IS NULL)
+                  AND (%s::timestamptz IS NULL OR pd.recorded_at >= %s::timestamptz)
+                  AND (%s::timestamptz IS NULL OR pd.recorded_at <= %s::timestamptz)
+                GROUP BY pd.provider_id
+            ),
+            raw_agg AS (
+                SELECT
+                    rd.provider_id,
+                    COUNT(rd.id)::int AS raw_count
+                FROM public.raw_data rd
+                WHERE (%s::uuid IS NULL OR rd.organisation_id = %s::uuid)
+                  AND (%s::uuid IS NULL OR rd.team_id = %s::uuid OR rd.team_id IS NULL)
+                  AND (%s::timestamptz IS NULL OR rd.fetched_at >= %s::timestamptz)
+                  AND (%s::timestamptz IS NULL OR rd.fetched_at <= %s::timestamptz)
+                GROUP BY rd.provider_id
+            )
             SELECT
                 dp.slug AS provider_slug,
                 dp.display_name AS provider_name,
                 dp.status,
                 dp.last_refresh_at,
-                COUNT(pd.id)::int AS processed_count,
-                COALESCE(SUM(pd.metric_value), 0)::float AS total_metric_value,
-                COALESCE(AVG(pd.metric_value), 0)::float AS avg_metric_value
+                COALESCE(pa.processed_count, 0)::int AS processed_count,
+                COALESCE(ra.raw_count, 0)::int AS raw_count,
+                COALESCE(pa.total_metric_value, 0)::float AS total_metric_value,
+                COALESCE(pa.avg_metric_value, 0)::float AS avg_metric_value
             FROM public.data_providers dp
-            LEFT JOIN public.processed_data pd
-                ON pd.provider_id = dp.id
-               AND (%s::uuid IS NULL OR pd.organisation_id = %s::uuid)
-               AND (%s::uuid IS NULL OR pd.team_id = %s::uuid OR pd.team_id IS NULL)
-               AND (%s::timestamptz IS NULL OR pd.recorded_at >= %s::timestamptz)
-               AND (%s::timestamptz IS NULL OR pd.recorded_at <= %s::timestamptz)
+            LEFT JOIN processed_agg pa ON pa.provider_id = dp.id
+            LEFT JOIN raw_agg ra ON ra.provider_id = dp.id
             WHERE dp.is_enabled = TRUE
-            GROUP BY dp.id, dp.slug, dp.display_name, dp.status, dp.last_refresh_at
             ORDER BY dp.slug ASC
         """
+        scope_params = (
+            organisation_id,
+            organisation_id,
+            team_id,
+            team_id,
+            date_from,
+            date_from,
+            date_to,
+            date_to,
+        )
         with self._db.connection() as conn:
             with conn.cursor() as cur:
-                cur.execute(
-                    sql,
-                    (
-                        organisation_id,
-                        organisation_id,
-                        team_id,
-                        team_id,
-                        date_from,
-                        date_from,
-                        date_to,
-                        date_to,
-                    ),
-                )
+                cur.execute(sql, scope_params + scope_params)
                 rows = cur.fetchall()
                 return [
                     ProviderStatRecord(
@@ -585,7 +605,7 @@ class PostgresRepository(DataRepository):
                         provider_name=r["provider_name"],
                         status=r["status"],
                         processed_count=r["processed_count"],
-                        raw_count=r["processed_count"],
+                        raw_count=r["raw_count"],
                         total_metric_value=round(r["total_metric_value"], 2),
                         avg_metric_value=round(r["avg_metric_value"], 2),
                         last_refresh_at=r["last_refresh_at"],
