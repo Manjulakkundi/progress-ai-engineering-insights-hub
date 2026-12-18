@@ -152,3 +152,26 @@ def test_stackexchange_collector_handles_api_error_envelope_and_http_error():
     with pytest.raises(CollectorError) as exc_info:
         collector.collect(["fastapi"])
     assert exc_info.value.status_code == 502
+
+
+def test_collectors_apply_team_query_options():
+    gh_session = MagicMock()
+    gh_session.get.return_value = _mock_response(200, {"items": []})
+    GitHubCollector(session=gh_session).collect_with_options(
+        options={"search_query": "topic:fastapi OR topic:postgresql"}
+    )
+    assert gh_session.get.call_args.kwargs["params"]["q"] == "topic:fastapi OR topic:postgresql"
+
+    hf_session = MagicMock()
+    hf_session.get.return_value = _mock_response(200, [])
+    HuggingFaceCollector(session=hf_session).collect_with_options(
+        options={"search": "coder", "sort": "downloads"}
+    )
+    assert hf_session.get.call_args.kwargs["params"]["search"] == "coder"
+
+    se_session = MagicMock()
+    se_session.get.return_value = _mock_response(200, {"items": [], "has_more": False})
+    StackExchangeCollector(session=se_session).collect_with_options(
+        options={"tagged": "fastapi;postgresql;python"}
+    )
+    assert se_session.get.call_args.kwargs["params"]["tagged"] == "fastapi;postgresql;python"

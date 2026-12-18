@@ -1,15 +1,29 @@
 from fastapi.testclient import TestClient
 
 from app.api.v1.routes_dashboard import get_ingestion_service
+from app.auth.dependencies import get_repo_dep
 from app.collectors.base import BaseCollector, CollectedRecord
-from app.main import app, create_app
+from app.core.config import Settings, get_settings
+from app.main import create_app
 from app.services.ingestion_service import IngestionService
 from app.storage.repository import InMemoryDemoRepository
 
-client = TestClient(app)
+
+def _build_isolated_client() -> tuple[TestClient, InMemoryDemoRepository]:
+    """Create a deterministic TestClient isolated from backend/.env and live Supabase."""
+    test_app = create_app()
+    repo = InMemoryDemoRepository()
+    test_app.dependency_overrides[get_settings] = lambda: Settings(
+        app_env="development",
+        enable_demo_seed_fallback=True,
+        database_url="",
+    )
+    test_app.dependency_overrides[get_repo_dep] = lambda: repo
+    return TestClient(test_app), repo
 
 
 def test_health_endpoints():
+    client, _ = _build_isolated_client()
     for path in ("/health", "/api/health"):
         response = client.get(path)
         assert response.status_code == 200
@@ -19,6 +33,7 @@ def test_health_endpoints():
 
 
 def test_dashboard_aggregation_and_pagination_endpoints():
+    client, _ = _build_isolated_client()
     summary = client.get("/api/dashboard/summary", headers={"X-Demo-Persona": "admin"})
     assert summary.status_code == 200
     assert summary.json()["active_providers"] == 3
@@ -54,6 +69,7 @@ def test_dashboard_aggregation_and_pagination_endpoints():
 
 
 def test_validation_rejects_invalid_date_range_and_provider():
+    client, _ = _build_isolated_client()
     bad_dates = client.get(
         "/api/records",
         params={"date_from": "2026-12-20T00:00:00Z", "date_to": "2026-12-01T00:00:00Z"},
@@ -89,8 +105,11 @@ def test_admin_ingestion_trigger_endpoint_runs_pipeline():
 
     test_app = create_app()
     repo = InMemoryDemoRepository()
-    from app.auth.dependencies import get_repo_dep
-
+    test_app.dependency_overrides[get_settings] = lambda: Settings(
+        app_env="development",
+        enable_demo_seed_fallback=True,
+        database_url="",
+    )
     test_app.dependency_overrides[get_repo_dep] = lambda: repo
     test_app.dependency_overrides[get_ingestion_service] = lambda: IngestionService(
         repo=repo,

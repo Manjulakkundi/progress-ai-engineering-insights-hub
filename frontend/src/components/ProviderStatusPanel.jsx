@@ -2,8 +2,16 @@ export default function ProviderStatusPanel({
   providers,
   isAdmin,
   ingesting,
+  teams,
+  targetTeamId,
+  onTargetTeamChange,
   onTriggerIngestion,
 }) {
+  const selectedTeamObj = (teams || []).find((t) => t.id === targetTeamId);
+  const targetLabel = selectedTeamObj
+    ? selectedTeamObj.name
+    : 'Organisation-Wide (shared across all teams)';
+
   return (
     <section className="card" aria-labelledby="providers-heading">
       <div className="section-header">
@@ -15,12 +23,38 @@ export default function ProviderStatusPanel({
           type="button"
           className="btn-primary"
           disabled={!isAdmin || ingesting}
-          title={isAdmin ? 'Run ingestion across all 3 providers' : 'Restricted to Admin users'}
+          title={
+            isAdmin
+              ? `Run ingestion across all 3 providers for ${targetLabel}`
+              : 'Restricted to Admin users'
+          }
           onClick={() => onTriggerIngestion(null)}
         >
           {ingesting ? 'Ingesting...' : isAdmin ? 'Run All Providers' : 'Admin Only'}
         </button>
       </div>
+
+      {isAdmin && (
+        <div className="ingestion-target-box">
+          <label htmlFor="ingestion-team-select">Ingestion Target Team</label>
+          <select
+            id="ingestion-team-select"
+            value={targetTeamId}
+            disabled={ingesting}
+            onChange={(e) => onTargetTeamChange(e.target.value)}
+          >
+            {(teams || []).map((team) => (
+              <option key={team.id} value={team.id}>
+                {team.name} (team-scoped)
+              </option>
+            ))}
+            <option value="">Organisation-Wide (shared, team_id = NULL)</option>
+          </select>
+          <p className="section-caption">
+            New records will be tagged to: <strong>{targetLabel}</strong>
+          </p>
+        </div>
+      )}
 
       <ul className="provider-list">
         {(providers || []).map((provider) => {
@@ -54,7 +88,7 @@ export default function ProviderStatusPanel({
                   disabled={!isAdmin || ingesting}
                   title={
                     isAdmin
-                      ? `Ingest ${provider.display_name}`
+                      ? `Ingest ${provider.display_name} for ${targetLabel}`
                       : 'Ingestion trigger is restricted to Admin role'
                   }
                   onClick={() => onTriggerIngestion(provider.slug)}

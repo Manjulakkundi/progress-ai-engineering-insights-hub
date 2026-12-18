@@ -57,7 +57,24 @@ class HuggingFaceCollector(BaseCollector):
 
         return response.status_code, payload
 
-    def collect(self, targets: Optional[list[str]] = None) -> list[CollectedRecord]:
+    def collect_with_options(
+        self,
+        targets: Optional[list[str]] = None,
+        options: Optional[dict[str, Any]] = None,
+    ) -> list[CollectedRecord]:
+        opts = options or {}
+        return self.collect(
+            targets=targets,
+            search=opts.get("search"),
+            sort=opts.get("sort"),
+        )
+
+    def collect(
+        self,
+        targets: Optional[list[str]] = None,
+        search: Optional[str] = None,
+        sort: Optional[str] = None,
+    ) -> list[CollectedRecord]:
         """Collect either explicit model IDs or top downloaded public models."""
         records: list[CollectedRecord] = []
         seen_ids: set[str] = set()
@@ -84,10 +101,15 @@ class HuggingFaceCollector(BaseCollector):
             return records
 
         endpoint = "/models"
-        status_code, payload = self._get_json(
-            endpoint,
-            params={"sort": "downloads", "direction": "-1", "limit": self.limit, "full": "true"},
-        )
+        params: dict[str, Any] = {
+            "sort": sort or "downloads",
+            "direction": "-1",
+            "limit": self.limit,
+            "full": "true",
+        }
+        if search:
+            params["search"] = search
+        status_code, payload = self._get_json(endpoint, params=params)
         if not isinstance(payload, list):
             raise CollectorError(self.provider_slug, "Expected list response from Hugging Face /models")
 

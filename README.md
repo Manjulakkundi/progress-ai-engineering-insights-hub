@@ -114,8 +114,15 @@ progress-ai-insights-hub/
 - Node.js 20+ and npm
 - A Supabase project (optional if testing locally in dev demo fallback mode; required for real PostgreSQL persistence and Google Sign-In)
 
-### Step 1: Configure Supabase & `.env` (for real database & auth)
-Follow [docs/SUPABASE_SETUP.md](docs/SUPABASE_SETUP.md) to run migrations `001` → `002` → `003`, run `002_production_bootstrap.sql`, and create `backend/.env` (and optional `frontend/.env`) from `.env.example`.
+### Step 1: Configure Supabase, Google OAuth & `.env` (for real database & auth)
+1. Follow [docs/SUPABASE_SETUP.md](docs/SUPABASE_SETUP.md) to run migrations `001` → `002` → `003` → `004_auth_user_provisioning.sql` and `002_production_bootstrap.sql`.
+2. In **Google Cloud Console** and **Supabase Dashboard → Authentication → Providers → Google**, set:
+   - Supabase **Site URL**: `http://localhost:5173`
+   - Supabase **Redirect URLs**: `http://localhost:5173/**`
+3. Create `backend/.env` and `frontend/.env` from [.env.example](.env.example):
+   - `frontend/.env` requires `VITE_API_BASE_URL=http://127.0.0.1:8000`, `VITE_SUPABASE_URL`, and `VITE_SUPABASE_ANON_KEY` (never put `SUPABASE_SERVICE_ROLE_KEY` or `DATABASE_URL` in `frontend/.env`).
+   - `backend/.env` requires `SUPABASE_URL`, `SUPABASE_JWT_SECRET` (for HS256 projects), `DATABASE_URL`, and `ENABLE_DEMO_SEED_FALLBACK=false` when testing real Google authentication.
+4. Newly signed-in Google users are auto-provisioned by `004_auth_user_provisioning.sql` with the `'member'` role in the **Developer Platform** team. Promote test/assessor accounts to `'manager'` or `'admin'` in `public.user_roles` via Supabase SQL Editor.
 
 ### Step 2: Run Backend Tests & Server
 ```powershell

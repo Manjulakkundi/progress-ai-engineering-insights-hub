@@ -78,7 +78,19 @@ class StackExchangeCollector(BaseCollector):
 
         return response.status_code, payload
 
-    def collect(self, targets: Optional[list[str]] = None) -> list[CollectedRecord]:
+    def collect_with_options(
+        self,
+        targets: Optional[list[str]] = None,
+        options: Optional[dict[str, Any]] = None,
+    ) -> list[CollectedRecord]:
+        tagged = (options or {}).get("tagged")
+        return self.collect(targets=targets, tagged=tagged)
+
+    def collect(
+        self,
+        targets: Optional[list[str]] = None,
+        tagged: Optional[str] = None,
+    ) -> list[CollectedRecord]:
         """Collect tag summaries when explicit tag targets are passed, or recent AI/dev questions."""
         records: list[CollectedRecord] = []
         seen_ids: set[str] = set()
@@ -111,7 +123,7 @@ class StackExchangeCollector(BaseCollector):
                 params={
                     "order": "desc",
                     "sort": "activity",
-                    "tagged": "python;fastapi;langchain",
+                    "tagged": tagged or "python;fastapi;langchain",
                     "pagesize": self.pagesize,
                     "page": page,
                 },

@@ -55,3 +55,11 @@ class BaseCollector(ABC):
     @abstractmethod
     def collect(self, targets: Optional[list[str]] = None) -> list[CollectedRecord]:
         """Fetch raw records from the external provider."""
+
+    def collect_with_options(
+        self,
+        targets: Optional[list[str]] = None,
+        options: Optional[dict[str, Any]] = None,
+    ) -> list[CollectedRecord]:
+        """Optional hook allowing team-specific search/tag options while preserving collect()."""
+        return self.collect(targets=targets)

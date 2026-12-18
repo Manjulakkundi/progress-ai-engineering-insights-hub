@@ -13,6 +13,21 @@ from app.storage.repository import DataRepository, IngestionRunRecord
 
 logger = logging.getLogger(__name__)
 
+# Team-specific public API query profiles so each team ingests distinct,
+# domain-relevant public ecosystem records rather than identical duplicates.
+TEAM_PROVIDER_OPTIONS: dict[str, dict[str, dict[str, str]]] = {
+    "applied-ml": {
+        "github": {"search_query": "topic:llm OR topic:rag OR topic:transformers"},
+        "huggingface": {"sort": "downloads"},
+        "stackexchange": {"tagged": "langchain;llm;pytorch"},
+    },
+    "dev-platform": {
+        "github": {"search_query": "topic:fastapi OR topic:postgresql OR topic:openapi"},
+        "huggingface": {"search": "coder", "sort": "downloads"},
+        "stackexchange": {"tagged": "fastapi;postgresql;python"},
+    },
+}
+
 
 class IngestionService:
     """Orchestrates multi-provider ingestion with fault isolation and idempotent persistence."""
@@ -46,6 +61,14 @@ class IngestionService:
         selected_slugs = [provider_filter] if provider_filter else list(self.collectors.keys())
         batch_id = str(uuid.uuid4())
 
+        team_slug: Optional[str] = None
+        if team_id:
+            matching_teams = self.repo.list_teams(organisation_id=organisation_id, team_id=team_id)
+            if matching_teams:
+                team_slug = matching_teams[0].slug
+
+        team_options_map = TEAM_PROVIDER_OPTIONS.get(team_slug or "", {})
+
         run = self.repo.create_ingestion_run(
             organisation_id=organisation_id,
             trigger_type=trigger_type,
@@ -74,7 +97,8 @@ class IngestionService:
             now = datetime.now(timezone.utc)
 
             try:
-                raw_records = collector.collect()
+                provider_options = team_options_map.get(slug)
+                raw_records = collector.collect_with_options(options=provider_options)
                 prov_collected = len(raw_records)
                 total_collected += prov_collected
 

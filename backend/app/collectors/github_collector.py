@@ -73,7 +73,19 @@ class GitHubCollector(BaseCollector):
 
         return response.status_code, payload
 
-    def collect(self, targets: Optional[list[str]] = None) -> list[CollectedRecord]:
+    def collect_with_options(
+        self,
+        targets: Optional[list[str]] = None,
+        options: Optional[dict[str, Any]] = None,
+    ) -> list[CollectedRecord]:
+        query = (options or {}).get("search_query")
+        return self.collect(targets=targets, search_query=query)
+
+    def collect(
+        self,
+        targets: Optional[list[str]] = None,
+        search_query: Optional[str] = None,
+    ) -> list[CollectedRecord]:
         """Collect either explicit `owner/repo` targets or paginated AI repo search results."""
         records: list[CollectedRecord] = []
         seen_ids: set[str] = set()
@@ -100,13 +112,13 @@ class GitHubCollector(BaseCollector):
             return records
 
         # Default live search across public AI & Python engineering repositories (paginated)
-        search_query = "topic:llm OR topic:rag OR fastapi in:name"
+        active_query = search_query or "topic:llm"
         for page in range(1, self.max_pages + 1):
             endpoint = "/search/repositories"
             status_code, payload = self._get_json(
                 endpoint,
                 params={
-                    "q": search_query,
+                    "q": active_query,
                     "sort": "stars",
                     "order": "desc",
                     "per_page": self.per_page,

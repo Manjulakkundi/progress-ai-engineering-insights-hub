@@ -1,3 +1,4 @@
+from functools import lru_cache
 import logging
 from typing import Optional
 
@@ -22,36 +23,62 @@ def get_repo_dep(settings: Settings = Depends(get_settings)) -> DataRepository:
         ) from exc
 
 
+@lru_cache(maxsize=4)
+def _get_jwk_client(jwks_url: str) -> PyJWKClient:
+    return PyJWKClient(jwks_url)
+
+
 def _decode_supabase_jwt(token: str, settings: Settings) -> dict:
     try:
-        if settings.supabase_jwt_secret:
+        header = jwt.get_unverified_header(token)
+        alg = header.get("alg")
+    except jwt.PyJWTError as exc:
+        logger.warning("Malformed JWT header", extra={"ctx": {"error": type(exc).__name__}})
+        raise HTTPException(
+            status_code=status.HTTP_401_UNAUTHORIZED,
+            detail="Invalid authentication token.",
+        ) from exc
+
+    if alg not in ("HS256", "ES256", "RS256"):
+        raise HTTPException(
+            status_code=status.HTTP_401_UNAUTHORIZED,
+            detail="Unsupported JWT signing algorithm.",
+        )
+
+    try:
+        if alg == "HS256":
+            if not settings.supabase_jwt_secret:
+                raise HTTPException(
+                    status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
+                    detail="SUPABASE_JWT_SECRET is required to verify HS256 tokens.",
+                )
             return jwt.decode(
                 token,
                 settings.supabase_jwt_secret,
                 algorithms=["HS256"],
                 audience="authenticated",
             )
-        if settings.supabase_url:
-            jwks_url = f"{settings.supabase_url.rstrip('/')}/auth/v1/.well-known/jwks.json"
-            jwk_client = PyJWKClient(jwks_url)
-            signing_key = jwk_client.get_signing_key_from_jwt(token)
-            return jwt.decode(
-                token,
-                signing_key.key,
-                algorithms=["RS256", "ES256"],
-                audience="authenticated",
+
+        if not settings.supabase_url:
+            raise HTTPException(
+                status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
+                detail="SUPABASE_URL is required to verify asymmetric Supabase tokens.",
             )
+        jwks_url = f"{settings.supabase_url.rstrip('/')}/auth/v1/.well-known/jwks.json"
+        jwk_client = _get_jwk_client(jwks_url)
+        signing_key = jwk_client.get_signing_key_from_jwt(token)
+        return jwt.decode(
+            token,
+            signing_key.key,
+            algorithms=[alg],
+            audience="authenticated",
+        )
     except jwt.PyJWTError as exc:
         logger.warning("JWT validation failed", extra={"ctx": {"error": type(exc).__name__}})
         raise HTTPException(
             status_code=status.HTTP_401_UNAUTHORIZED,
             detail="Invalid or expired authentication token.",
         ) from exc
-
-    raise HTTPException(
-        status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
-        detail="Supabase JWT verification is not configured (set SUPABASE_JWT_SECRET or SUPABASE_URL).",
-    )
 
 
 def get_current_user(

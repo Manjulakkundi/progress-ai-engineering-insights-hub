@@ -1,16 +1,27 @@
-import { getStoredAccessToken } from './supabaseAuth.js';
+import { getValidAccessToken } from './supabaseAuth.js';
 
 const API_BASE = import.meta.env.VITE_API_BASE_URL || '';
 
-async function requestJson(path, { persona = 'admin', method = 'GET', body } = {}) {
+export class ApiError extends Error {
+  constructor(message, status) {
+    super(message);
+    this.name = 'ApiError';
+    this.status = status;
+  }
+}
+
+async function requestJson(
+  path,
+  { persona = 'member', useDemoPersona = false, method = 'GET', body } = {}
+) {
   const headers = {
     'Content-Type': 'application/json',
   };
 
-  const accessToken = getStoredAccessToken();
+  const accessToken = await getValidAccessToken();
   if (accessToken) {
     headers.Authorization = `Bearer ${accessToken}`;
-  } else if (import.meta.env.DEV && persona) {
+  } else if (import.meta.env.DEV && useDemoPersona && persona) {
     headers['X-Demo-Persona'] = persona;
   }
 
@@ -30,9 +41,7 @@ async function requestJson(path, { persona = 'admin', method = 'GET', body } = {
     } catch {
       // Preserve HTTP status message when response is not JSON
     }
-    const err = new Error(detail);
-    err.status = response.status;
-    throw err;
+    throw new ApiError(detail, response.status);
   }
 
   return response.json();
@@ -52,46 +61,46 @@ function buildFilterQuery(filters = {}) {
   return qs ? `?${qs}` : '';
 }
 
-export function fetchCurrentUser(persona) {
-  return requestJson('/api/me', { persona });
+export function fetchCurrentUser(authCtx) {
+  return requestJson('/api/me', authCtx);
 }
 
-export function fetchOrganisations(persona) {
-  return requestJson('/api/organisations', { persona });
+export function fetchOrganisations(authCtx) {
+  return requestJson('/api/organisations', authCtx);
 }
 
-export function fetchTeams(persona, organisationId) {
+export function fetchTeams(authCtx, organisationId) {
   const qs = buildFilterQuery({ organisationId });
-  return requestJson(`/api/teams${qs}`, { persona });
+  return requestJson(`/api/teams${qs}`, authCtx);
 }
 
-export function fetchDashboardSummary(persona, filters) {
-  return requestJson(`/api/dashboard/summary${buildFilterQuery(filters)}`, { persona });
+export function fetchDashboardSummary(authCtx, filters) {
+  return requestJson(`/api/dashboard/summary${buildFilterQuery(filters)}`, authCtx);
 }
 
-export function fetchProviderStats(persona, filters) {
-  return requestJson(`/api/dashboard/provider-stats${buildFilterQuery(filters)}`, { persona });
+export function fetchProviderStats(authCtx, filters) {
+  return requestJson(`/api/dashboard/provider-stats${buildFilterQuery(filters)}`, authCtx);
 }
 
-export function fetchDashboardTrends(persona, filters) {
-  return requestJson(`/api/dashboard/trends${buildFilterQuery(filters)}`, { persona });
+export function fetchDashboardTrends(authCtx, filters) {
+  return requestJson(`/api/dashboard/trends${buildFilterQuery(filters)}`, authCtx);
 }
 
-export function fetchProviderStatuses(persona) {
-  return requestJson('/api/providers/status', { persona });
+export function fetchProviderStatuses(authCtx) {
+  return requestJson('/api/providers/status', authCtx);
 }
 
-export function fetchIngestionRuns(persona, filters) {
-  return requestJson(`/api/ingestion/runs${buildFilterQuery(filters)}`, { persona });
+export function fetchIngestionRuns(authCtx, filters) {
+  return requestJson(`/api/ingestion/runs${buildFilterQuery(filters)}`, authCtx);
 }
 
-export function fetchRecordsPaginated(persona, filters) {
-  return requestJson(`/api/records${buildFilterQuery(filters)}`, { persona });
+export function fetchRecordsPaginated(authCtx, filters) {
+  return requestJson(`/api/records${buildFilterQuery(filters)}`, authCtx);
 }
 
-export function triggerIngestion(persona, { provider, organisationId, teamId } = {}) {
+export function triggerIngestion(authCtx, { provider, organisationId, teamId } = {}) {
   return requestJson('/api/ingestion/trigger', {
-    persona,
+    ...authCtx,
     method: 'POST',
     body: {
       provider: provider || null,

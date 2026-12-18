@@ -183,12 +183,31 @@ def trigger_ingestion(
     provider: Optional[str] = Query(default=None, pattern="^(github|huggingface|stackexchange)$"),
     user: AuthenticatedUser = Depends(require_roles(Role.ADMIN)),
     settings: Settings = Depends(get_settings),
+    repo: DataRepository = Depends(get_repo_dep),
     service: IngestionService = Depends(get_ingestion_service),
 ) -> IngestionRunOut:
     """Admin-only protected endpoint to run multi-provider collection and normalization."""
-    selected_provider = (payload.provider if payload and payload.provider else provider)
-    target_org = (payload.organisation_id if payload and payload.organisation_id else None) or user.organisation_id or settings.default_organisation_id
-    target_team = payload.team_id if payload else None
+    selected_provider = payload.provider if payload and payload.provider else provider
+    target_org = (
+        (payload.organisation_id if payload and payload.organisation_id else None)
+        or user.organisation_id
+        or settings.default_organisation_id
+    )
+    target_team = payload.team_id if payload and payload.team_id else None
+
+    if not repo.list_organisations(organisation_id=target_org):
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail=f"Organisation '{target_org}' does not exist or is inactive.",
+        )
+
+    if target_team:
+        matching_teams = repo.list_teams(organisation_id=target_org, team_id=target_team)
+        if not matching_teams:
+            raise HTTPException(
+                status_code=status.HTTP_400_BAD_REQUEST,
+                detail=f"Team '{target_team}' does not belong to organisation '{target_org}'.",
+            )
 
     run = service.run_ingestion(
         organisation_id=target_org,

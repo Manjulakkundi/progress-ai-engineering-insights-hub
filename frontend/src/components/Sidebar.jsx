@@ -7,6 +7,11 @@ const NAV_ITEMS = [
 ];
 
 function SidebarContent({ activeSection, onSelectSection, currentUser }) {
+  const authLabel =
+    currentUser?.auth_source === 'supabase_jwt'
+      ? 'Google OAuth (Supabase JWT)'
+      : 'Local Dev Demo (X-Demo-Persona)';
+
   return (
     <>
       <div className="brand-block">
@@ -33,13 +38,16 @@ function SidebarContent({ activeSection, onSelectSection, currentUser }) {
 
       <div className="sidebar-footer">
         <div>
-          <strong>Signed-in Preview:</strong> {currentUser?.full_name || 'Loading...'}
+          <strong>Signed in as:</strong> {currentUser?.full_name || 'Loading...'}
+        </div>
+        <div>
+          <strong>Email:</strong> {currentUser?.email || '—'}
         </div>
         <div>
           <strong>Role:</strong> {currentUser?.role ? currentUser.role.toUpperCase() : '—'}
         </div>
         <div style={{ marginTop: '0.35rem', color: '#94a3b8' }}>
-          Auth mode: Milestone 1 demo harness (Google OAuth via Supabase in M3)
+          Auth mode: {authLabel}
         </div>
       </div>
     </>
