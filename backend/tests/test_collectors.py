@@ -158,9 +158,9 @@ def test_collectors_apply_team_query_options():
     gh_session = MagicMock()
     gh_session.get.return_value = _mock_response(200, {"items": []})
     GitHubCollector(session=gh_session).collect_with_options(
-        options={"search_query": "topic:fastapi OR topic:postgresql"}
+        options={"search_query": "topic:fastapi"}
     )
-    assert gh_session.get.call_args.kwargs["params"]["q"] == "topic:fastapi OR topic:postgresql"
+    assert gh_session.get.call_args.kwargs["params"]["q"] == "topic:fastapi"
 
     hf_session = MagicMock()
     hf_session.get.return_value = _mock_response(200, [])
@@ -175,3 +175,22 @@ def test_collectors_apply_team_query_options():
         options={"tagged": "fastapi;postgresql;python"}
     )
     assert se_session.get.call_args.kwargs["params"]["tagged"] == "fastapi;postgresql;python"
+
+
+def test_github_collector_surfaces_422_validation_detail():
+    session = MagicMock()
+    session.get.return_value = _mock_response(
+        422,
+        {
+            "message": "Validation Failed",
+            "errors": [{"message": "Logical operators only apply to text, not to qualifiers."}],
+        },
+    )
+
+    collector = GitHubCollector(session=session)
+    with pytest.raises(CollectorError) as exc_info:
+        collector.collect(search_query="topic:llm OR topic:rag")
+
+    assert exc_info.value.status_code == 422
+    assert "Validation Failed" in str(exc_info.value)
+    assert "qualifiers" in str(exc_info.value)

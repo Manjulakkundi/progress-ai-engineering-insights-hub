@@ -57,9 +57,34 @@ class GitHubCollector(BaseCollector):
             )
 
         if response.status_code >= 400:
+            error_detail = ""
+            try:
+                err_body = response.json()
+                if isinstance(err_body, dict):
+                    first_err = (
+                        err_body["errors"][0].get("message", "")
+                        if isinstance(err_body.get("errors"), list) and err_body["errors"]
+                        else ""
+                    )
+                    msg = err_body.get("message", "")
+                    parts = [p for p in (msg, first_err) if p]
+                    if parts:
+                        error_detail = f" ({': '.join(parts)})"
+            except ValueError:
+                pass
+            logger.warning(
+                "GitHub API HTTP error",
+                extra={
+                    "ctx": {
+                        "endpoint": endpoint,
+                        "status_code": response.status_code,
+                        "detail": error_detail,
+                    }
+                },
+            )
             raise CollectorError(
                 self.provider_slug,
-                f"HTTP {response.status_code} on {endpoint}",
+                f"HTTP {response.status_code} on {endpoint}{error_detail}",
                 status_code=response.status_code,
             )
 

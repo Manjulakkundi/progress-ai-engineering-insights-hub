@@ -15,14 +15,16 @@ logger = logging.getLogger(__name__)
 
 # Team-specific public API query profiles so each team ingests distinct,
 # domain-relevant public ecosystem records rather than identical duplicates.
+# Note: GitHub /search/repositories returns HTTP 422 when qualifiers (topic:)
+# are joined with logical OR/AND without plain text terms.
 TEAM_PROVIDER_OPTIONS: dict[str, dict[str, dict[str, str]]] = {
     "applied-ml": {
-        "github": {"search_query": "topic:llm OR topic:rag OR topic:transformers"},
+        "github": {"search_query": "topic:llm"},
         "huggingface": {"sort": "downloads"},
         "stackexchange": {"tagged": "langchain;llm;pytorch"},
     },
     "dev-platform": {
-        "github": {"search_query": "topic:fastapi OR topic:postgresql OR topic:openapi"},
+        "github": {"search_query": "topic:fastapi"},
         "huggingface": {"search": "coder", "sort": "downloads"},
         "stackexchange": {"tagged": "fastapi;postgresql;python"},
     },

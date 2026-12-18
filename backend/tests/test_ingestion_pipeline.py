@@ -159,8 +159,10 @@ def test_team_scoped_ingestion_uses_team_queries_and_preserves_isolation():
     assert run.records_collected == 3
     assert run.records_processed == 3
 
-    # Verify Developer Platform query profile was passed to all 3 collectors
-    assert "fastapi" in observed_options["github"]["search_query"]
+    # Verify Developer Platform query profile uses valid GitHub qualifier (no OR between topic: qualifiers)
+    gh_query = observed_options["github"]["search_query"]
+    assert gh_query == "topic:fastapi"
+    assert " OR " not in gh_query
     assert observed_options["huggingface"]["search"] == "coder"
     assert "postgresql" in observed_options["stackexchange"]["tagged"]
 
